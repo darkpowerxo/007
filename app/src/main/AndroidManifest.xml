@@ -1,0 +1,147 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <uses-feature android:name="android.hardware.type.watch" />
+    <!-- The bezel is a live compass; degrade gracefully rather than blocking install. -->
+    <uses-feature
+        android:name="android.hardware.sensor.compass"
+        android:required="false" />
+    <uses-feature
+        android:name="android.hardware.sensor.accelerometer"
+        android:required="false" />
+
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
+
+    <!--
+      Required to receive complication data, and to open the data source chooser at all:
+      ComplicationHelperActivity requests this before showing the picker, so without it declared
+      the chooser opens and closes again immediately.
+    -->
+    <uses-permission android:name="com.google.android.wearable.permission.RECEIVE_COMPLICATION_DATA" />
+
+    <!--
+      A heart rate complication only delivers readings to a watch face that itself holds a heart
+      rate permission; without one the slot renders the provider's "tap to grant" placeholder.
+      BODY_SENSORS was replaced by the granular health permission in API 35.
+    -->
+    <uses-permission android:name="android.permission.BODY_SENSORS" />
+    <uses-permission android:name="android.permission.health.READ_HEART_RATE" />
+
+    <!-- Needed to discover which health app provides the heart rate complication on this watch. -->
+    <queries>
+        <intent>
+            <action android:name="android.support.wearable.complications.ACTION_COMPLICATION_UPDATE_REQUEST" />
+        </intent>
+        <!-- So the heart rate dial can open the health app's heart rate screen when tapped. -->
+        <package android:name="com.samsung.android.wear.shealth" />
+    </queries>
+
+    <application
+        android:allowBackup="true"
+        android:icon="@drawable/ic_app"
+        android:label="@string/app_name"
+        android:supportsRtl="true"
+        android:theme="@style/Theme.TacticalCompass">
+
+        <uses-library
+            android:name="com.google.android.wearable"
+            android:required="false" />
+
+        <!-- Runs without a paired phone app. -->
+        <meta-data
+            android:name="com.google.android.wearable.standalone"
+            android:value="true" />
+
+        <service
+            android:name=".CompassWatchFaceService"
+            android:directBootAware="true"
+            android:exported="true"
+            android:label="@string/watch_face_name"
+            android:permission="android.permission.BIND_WALLPAPER">
+
+            <intent-filter>
+                <action android:name="android.service.wallpaper.WallpaperService" />
+                <category android:name="com.google.android.wearable.watchface.category.WATCH_FACE" />
+            </intent-filter>
+
+            <meta-data
+                android:name="android.service.wallpaper"
+                android:resource="@xml/watch_face" />
+            <meta-data
+                android:name="com.google.android.wearable.watchface.preview"
+                android:resource="@drawable/preview" />
+            <meta-data
+                android:name="com.google.android.wearable.watchface.wearableConfigurationAction"
+                android:value="androidx.wear.watchface.editor.action.WATCH_FACE_EDITOR" />
+            <meta-data
+                android:name="androidx.wear.watchface.MULTIPLE_INSTANCES_ALLOWED"
+                android:value="true" />
+        </service>
+
+        <!-- On-watch settings: complication pickers + dial style. -->
+        <activity
+            android:name=".editor.WatchFaceConfigActivity"
+            android:exported="true"
+            android:label="@string/config_title"
+            android:taskAffinity=""
+            android:theme="@style/Theme.TacticalCompass.Config">
+            <intent-filter>
+                <action android:name="androidx.wear.watchface.editor.action.WATCH_FACE_EDITOR" />
+                <category android:name="com.google.android.wearable.watchface.category.WEARABLE_CONFIGURATION" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+        </activity>
+
+        <!--
+          Heart rate straight from Health Services, so the dial does not depend on another app
+          having measured recently.
+        -->
+        <service
+            android:name=".complication.HeartRateDataSourceService"
+            android:exported="true"
+            android:icon="@drawable/ic_heart"
+            android:label="@string/heart_rate_label"
+            android:permission="com.google.android.wearable.permission.BIND_COMPLICATION_PROVIDER">
+            <intent-filter>
+                <action android:name="android.support.wearable.complications.ACTION_COMPLICATION_UPDATE_REQUEST" />
+            </intent-filter>
+
+            <meta-data
+                android:name="android.support.wearable.complications.SUPPORTED_TYPES"
+                android:value="SHORT_TEXT,RANGED_VALUE" />
+            <!-- Passive samples push their own updates; this is just a backstop. -->
+            <meta-data
+                android:name="android.support.wearable.complications.UPDATE_PERIOD_SECONDS"
+                android:value="300" />
+        </service>
+
+        <!-- Health Services binds this to deliver passive heart rate samples. -->
+        <service
+            android:name=".complication.HeartRatePassiveService"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="androidx.health.services.client.PassiveListenerService" />
+            </intent-filter>
+        </service>
+
+        <!-- Wear OS ships no moon phase data source, so this app provides its own. -->
+        <service
+            android:name=".complication.MoonPhaseDataSourceService"
+            android:exported="true"
+            android:icon="@drawable/ic_moon"
+            android:label="@string/moon_phase_label"
+            android:permission="com.google.android.wearable.permission.BIND_COMPLICATION_PROVIDER">
+            <intent-filter>
+                <action android:name="android.support.wearable.complications.ACTION_COMPLICATION_UPDATE_REQUEST" />
+            </intent-filter>
+
+            <meta-data
+                android:name="android.support.wearable.complications.SUPPORTED_TYPES"
+                android:value="SHORT_TEXT,RANGED_VALUE,SMALL_IMAGE,MONOCHROMATIC_IMAGE" />
+            <!-- Phase moves slowly; one refresh an hour is plenty. -->
+            <meta-data
+                android:name="android.support.wearable.complications.UPDATE_PERIOD_SECONDS"
+                android:value="3600" />
+        </service>
+    </application>
+</manifest>

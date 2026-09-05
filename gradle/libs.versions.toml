@@ -1,0 +1,27 @@
+[versions]
+agp = "9.3.1"
+# These are the newest AndroidX releases that still build against compileSdk 36 (Android 16);
+# core 1.19.x and activity 1.13.x require compileSdk 37.
+coreKtx = "1.18.0"
+activity = "1.12.0"
+lifecycle = "2.10.0"
+healthServices = "1.0.0"
+# Watch face stack. Keep the whole androidx.wear.watchface family on one version.
+watchface = "1.2.1"
+
+[libraries]
+androidx-core-ktx = { group = "androidx.core", name = "core-ktx", version.ref = "coreKtx" }
+androidx-activity-ktx = { group = "androidx.activity", name = "activity-ktx", version.ref = "activity" }
+androidx-lifecycle-runtime-ktx = { group = "androidx.lifecycle", name = "lifecycle-runtime-ktx", version.ref = "lifecycle" }
+health-services-client = { group = "androidx.health", name = "health-services-client", version.ref = "healthServices" }
+
+watchface = { group = "androidx.wear.watchface", name = "watchface", version.ref = "watchface" }
+watchface-complications-data-source-ktx = { group = "androidx.wear.watchface", name = "watchface-complications-data-source-ktx", version.ref = "watchface" }
+watchface-complications-rendering = { group = "androidx.wear.watchface", name = "watchface-complications-rendering", version.ref = "watchface" }
+watchface-editor = { group = "androidx.wear.watchface", name = "watchface-editor", version.ref = "watchface" }
+watchface-style = { group = "androidx.wear.watchface", name = "watchface-style", version.ref = "watchface" }
+
+junit = { group = "junit", name = "junit", version = "4.13.2" }
+
+[plugins]
+android-application = { id = "com.android.application", version.ref = "agp" }

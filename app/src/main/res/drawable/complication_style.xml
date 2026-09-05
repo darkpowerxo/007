@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?><!--
+  The root element must be the fully qualified Drawable class: Android's DrawableInflater resolves
+  unknown tags with Class.forName, so a friendly name like <complication-drawable> throws
+  ClassNotFoundException at runtime (resource linking still passes, because the app: attributes
+  resolve from the library either way).
+-->
+<androidx.wear.watchface.complications.rendering.ComplicationDrawable
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    app:backgroundColor="@color/complication_background"
+    app:borderColor="@color/complication_border"
+    app:borderRadius="120dp"
+    app:borderStyle="solid"
+    app:borderWidth="1dp"
+    app:highlightColor="@color/accent_amber"
+    app:iconColor="@color/accent_amber"
+    app:rangedValuePrimaryColor="@color/accent_amber"
+    app:rangedValueRingWidth="3dp"
+    app:rangedValueSecondaryColor="@color/complication_border"
+    app:textColor="@color/text_primary"
+    app:titleColor="@color/text_secondary">
+
+    <ambient
+        app:backgroundColor="@android:color/transparent"
+        app:borderColor="@color/ambient_dim"
+        app:iconColor="@color/ambient_dim"
+        app:rangedValuePrimaryColor="@color/ambient_dim"
+        app:rangedValueSecondaryColor="@android:color/transparent"
+        app:textColor="@color/ambient_text"
+        app:titleColor="@color/ambient_dim" />
+</androidx.wear.watchface.complications.rendering.ComplicationDrawable>

@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?><!--
+  Borderless variant for the two centre slots, so humidity and wind read as part of the dial
+  rather than as boxed widgets. See complication_style.xml for why the root tag is a class name.
+-->
+<androidx.wear.watchface.complications.rendering.ComplicationDrawable
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    app:backgroundColor="@android:color/transparent"
+    app:borderStyle="none"
+    app:borderWidth="0dp"
+    app:highlightColor="@color/accent_amber"
+    app:iconColor="@color/text_secondary"
+    app:rangedValuePrimaryColor="@color/accent_amber"
+    app:rangedValueRingWidth="2dp"
+    app:rangedValueSecondaryColor="@color/complication_border"
+    app:textColor="@color/text_primary"
+    app:titleColor="@color/text_secondary">
+
+    <ambient
+        app:backgroundColor="@android:color/transparent"
+        app:borderStyle="none"
+        app:iconColor="@color/ambient_dim"
+        app:rangedValuePrimaryColor="@color/ambient_dim"
+        app:textColor="@color/ambient_text"
+        app:titleColor="@color/ambient_dim" />
+</androidx.wear.watchface.complications.rendering.ComplicationDrawable>

@@ -1,0 +1,50 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Tactical Compass</string>
+    <string name="watch_face_name">Tactical Compass</string>
+
+    <string name="heart_rate_label">Live Heart Rate</string>
+    <string name="moon_phase_label">Moon Phase</string>
+    <string name="moon_phase_description">Current lunar phase and illumination</string>
+
+    <!-- Complication slots -->
+    <string name="complication_right">Right dial (3)</string>
+    <string name="complication_bottom">Bottom dial (6)</string>
+    <string name="complication_left">Left dial (9)</string>
+    <string name="complication_rain">Chance of rain</string>
+    <string name="complication_weather">Weather</string>
+
+    <!-- Style: accent colour -->
+    <string name="style_accent">Accent</string>
+    <string name="style_accent_description">Colour of the north marker and highlights</string>
+    <string name="accent_amber">Amber</string>
+    <string name="accent_sand">Sandstone</string>
+    <string name="accent_green">Field Green</string>
+    <string name="accent_ice">Ice Blue</string>
+    <string name="accent_red">Alert Red</string>
+    <string name="accent_white">Arctic White</string>
+
+    <!-- Style: bezel markings -->
+    <string name="style_bezel">Bezel</string>
+    <string name="style_bezel_description">How much detail the compass ring shows</string>
+    <string name="bezel_full">Degrees + cardinals</string>
+    <string name="bezel_cardinals">Cardinals only</string>
+
+    <!-- Style: what the 3 o'clock dial holds -->
+    <string name="style_right_dial">Right dial</string>
+    <string name="style_right_dial_description">Chronograph, or a complication of your choice</string>
+    <string name="right_dial_chronograph">Chronograph</string>
+    <string name="right_dial_complication">Complication</string>
+
+    <!-- Style: seconds -->
+    <string name="style_seconds">Seconds arc</string>
+    <string name="style_seconds_description">Sweeping accent arc inside the bezel</string>
+
+    <string name="on">On</string>
+    <string name="off">Off</string>
+
+    <!-- Editor -->
+    <string name="config_title">Tactical Compass</string>
+    <string name="config_complications">Complications</string>
+    <string name="config_complication_hint">Tap a dial to change it</string>
+</resources>
