@@ -23,8 +23,11 @@ import androidx.wear.watchface.style.WatchFaceLayer
 import com.tacticalcompass.watchface.R
 import com.tacticalcompass.watchface.Slots
 import com.tacticalcompass.watchface.chrono.Chronograph
+import com.tacticalcompass.watchface.complication.HeartRateDataSourceService
+import com.tacticalcompass.watchface.complication.HeartRateStore
 import com.tacticalcompass.watchface.complication.MoonPhaseDataSourceService
 import com.tacticalcompass.watchface.sensor.HeadingProvider
+import com.tacticalcompass.watchface.sensor.HeartRateProvider
 import com.tacticalcompass.watchface.util.MoonPhase
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -74,6 +77,7 @@ class CompassRenderer(
     private val styleRepository = currentUserStyleRepository
     private val scope = CoroutineScope(Dispatchers.Main.immediate)
     private val heading = HeadingProvider(context)
+    private val heartRate = HeartRateProvider(context)
 
     private var settings = DialSettings()
     private var accentColor = ContextCompat.getColor(context, R.color.accent_amber)
@@ -120,6 +124,11 @@ class CompassRenderer(
     private val scrimPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
 
     private val moonDataSource = ComponentName(context, MoonPhaseDataSourceService::class.java)
+    private val heartRateDataSource =
+        ComponentName(context, HeartRateDataSourceService::class.java)
+    private val heartIcon = ContextCompat.getDrawable(context, R.drawable.ic_heart)
+    private val complicationBackground =
+        ContextCompat.getColor(context, R.color.complication_background)
     private val moonLitColor = ContextCompat.getColor(context, R.color.moon_lit)
     private val moonShadowColor = ContextCompat.getColor(context, R.color.moon_shadow)
     private val subDialFaceColor = ContextCompat.getColor(context, R.color.subdial_face)
@@ -154,6 +163,7 @@ class CompassRenderer(
 
     override fun onDestroy() {
         heading.stop()
+        heartRate.stop()
         scope.cancel()
         super.onDestroy()
     }
@@ -187,11 +197,18 @@ class CompassRenderer(
      * ambient, not while the tachymeter has taken the bezel over.
      */
     private fun updateSensorSubscription() {
-        val live = faceState.isVisible.value == true &&
-            faceState.isAmbient.value != true &&
-            !showsTachymeter()
-        if (live) heading.start() else heading.stop()
+        val awake = faceState.isVisible.value == true && faceState.isAmbient.value != true
+
+        if (awake && !showsTachymeter()) heading.start() else heading.stop()
+        // Same deal for the heart rate sensor: only while a dial is actually showing it.
+        if (awake && hasLiveHeartRateDial()) heartRate.start() else heartRate.stop()
     }
+
+    /** True when a visible dial is fed by our own heart rate provider. */
+    private fun hasLiveHeartRateDial(): Boolean =
+        complicationSlotsManager.complicationSlots.values.any {
+            it.enabled && it.complicationData.value.dataSource == heartRateDataSource
+        }
 
     private fun showsTachymeter(): Boolean =
         settings.rightDial == RightDial.CHRONOGRAPH && chronograph.isActive
@@ -242,7 +259,14 @@ class CompassRenderer(
         if (renderParameters.watchFaceLayers.contains(WatchFaceLayer.COMPLICATIONS)) {
             if (!ambient) drawMoonDials(canvas, bounds)
             for (slot in complicationSlotsManager.complicationSlots.values) {
-                if (slot.enabled) slot.render(canvas, zonedDateTime, renderParameters)
+                if (!slot.enabled) continue
+                // Draw our own heart rate dial while awake: routing a once-a-second reading
+                // through the complication system would arrive throttled and seconds late.
+                if (!ambient && slot.complicationData.value.dataSource == heartRateDataSource) {
+                    drawHeartRateDial(canvas, slot.computeBounds(bounds))
+                    continue
+                }
+                slot.render(canvas, zonedDateTime, renderParameters)
             }
         }
 
@@ -311,6 +335,42 @@ class CompassRenderer(
             canvas.drawCircle(0f, 0f, radius, scrimPaint)
             canvas.restoreToCount(checkpoint)
         }
+    }
+
+    /**
+     * The heart rate dial, painted to match what the complication renderer would have drawn, but
+     * from the live sensor. Falls back to the last stored reading while the sensor warms up, so
+     * the dial shows a number rather than a dash the moment you raise your wrist.
+     */
+    private fun drawHeartRateDial(canvas: Canvas, slotBounds: Rect) {
+        val centreX = slotBounds.exactCenterX()
+        val centreY = slotBounds.exactCenterY()
+        val dialRadius = min(slotBounds.width(), slotBounds.height()) / 2f
+
+        fillPaint.color = complicationBackground
+        canvas.drawCircle(centreX, centreY, dialRadius, fillPaint)
+        strokePaint.color = ringEdgeColor
+        strokePaint.strokeWidth = dialRadius * 0.020f
+        canvas.drawCircle(centreX, centreY, dialRadius - dialRadius * 0.010f, strokePaint)
+
+        heartIcon?.let { icon ->
+            val half = (dialRadius * HEART_ICON_SIZE / 2f).toInt()
+            val iconY = (centreY - dialRadius * HEART_ICON_OFFSET).toInt()
+            icon.setBounds(centreX.toInt() - half, iconY - half, centreX.toInt() + half, iconY + half)
+            icon.setTint(accentColor)
+            icon.draw(canvas)
+        }
+
+        val reading = heartRate.bpm ?: HeartRateStore.latest(context)
+        timePaint.style = Paint.Style.FILL
+        timePaint.textSize = dialRadius * HEART_TEXT
+        timePaint.color = if (reading == null) textSecondary else textPrimary
+        canvas.drawText(
+            reading?.toString() ?: NO_READING,
+            centreX,
+            centreY + dialRadius * HEART_TEXT_BASELINE,
+            timePaint,
+        )
     }
 
     private fun drawCompassRose(
@@ -746,6 +806,13 @@ class CompassRenderer(
 
         /** Quarters of the register: hours for the hour hand, 0/15/30/45 for the minute hand. */
         val SUBDIAL_NUMERALS = arrayOf("12", "3", "6", "9")
+
+        // Heart rate dial, as fractions of the dial radius.
+        const val HEART_ICON_SIZE = 0.34f
+        const val HEART_ICON_OFFSET = 0.36f
+        const val HEART_TEXT = 0.58f
+        const val HEART_TEXT_BASELINE = 0.46f
+        const val NO_READING = "--"
 
         const val TACHYMETER_MIN_SECONDS = 7
 
