@@ -49,7 +49,12 @@ object ComplicationDiscovery {
             // Prefer a provider from a package that looks like it owns this kind of data.
             .sortedByDescending { info ->
                 val packageName = info.serviceInfo.packageName.lowercase()
-                if (PREFERRED_PACKAGE_HINTS.any { packageName.contains(it) }) 1 else 0
+                when {
+                    info.serviceInfo.name.substringAfterLast('.').equals("WeatherComplicationService", true) -> 3
+                    packageName == "com.samsung.android.watch.weather" -> 2
+                    PREFERRED_PACKAGE_HINTS.any { packageName.contains(it) } -> 1
+                    else -> 0
+                }
             }
             .map { ComponentName(it.serviceInfo.packageName, it.serviceInfo.name) }
             .firstOrNull()
@@ -64,7 +69,7 @@ object ComplicationDiscovery {
         packageManager: PackageManager,
         keywords: Array<out String>,
     ): Boolean {
-        val className = serviceInfo?.name?.lowercase().orEmpty().replace("_", "")
+        val className = serviceInfo?.name?.substringAfterLast('.')?.lowercase().orEmpty().replace("_", "")
         if (keywords.any { className.contains(it.replace("_", "")) }) return true
         val label = runCatching { loadLabel(packageManager).toString().lowercase() }.getOrDefault("")
         return keywords.any { label.contains(it) }

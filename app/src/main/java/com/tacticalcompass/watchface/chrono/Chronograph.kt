@@ -19,11 +19,15 @@ class Chronograph(context: Context) {
     private var startedAt = preferences.getLong(KEY_STARTED_AT, 0L)
     private var accumulated = preferences.getLong(KEY_ACCUMULATED, 0L)
 
+    private val boot = android.provider.Settings.Global.getInt(context.contentResolver, "boot_count", -1)
+
     init {
         // elapsedRealtime restarts at zero on reboot, so a start stamp in the future means the
         // watch rebooted underneath us and the stored timing is meaningless.
-        if (running && startedAt > SystemClock.elapsedRealtime()) {
-            reset()
+        if (running && (preferences.getInt("boot", boot) != boot || startedAt > SystemClock.elapsedRealtime())) {
+            running = false
+            startedAt = 0L
+            save()
         }
     }
 
@@ -57,6 +61,7 @@ class Chronograph(context: Context) {
 
     private fun save() {
         preferences.edit()
+            .putInt("boot", boot)
             .putBoolean(KEY_RUNNING, running)
             .putLong(KEY_STARTED_AT, startedAt)
             .putLong(KEY_ACCUMULATED, accumulated)

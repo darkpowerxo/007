@@ -23,6 +23,7 @@ import androidx.wear.watchface.style.WatchFaceLayer
 import com.tacticalcompass.watchface.R
 import com.tacticalcompass.watchface.Slots
 import com.tacticalcompass.watchface.chrono.Chronograph
+import com.tacticalcompass.watchface.chrono.StopwatchDisplay
 import com.tacticalcompass.watchface.complication.HeartRateDataSourceService
 import com.tacticalcompass.watchface.complication.HeartRateStore
 import com.tacticalcompass.watchface.complication.MoonPhaseDataSourceService
@@ -46,7 +47,7 @@ import kotlin.math.sin
  *
  * The bezel has two personalities. Normally it is a compass rose that rotates against a fixed
  * index at 12 o'clock, so the marking under the index is the direction you face. While the
- * chronograph holds a time it becomes a fixed tachymeter scale instead, which is what that bezel
+ * chronograph runs it becomes a fixed tachymeter scale instead, which is what that bezel
  * is for once a stopwatch is running.
  *
  * Bearings are handled in compass space (0 = north, clockwise) and converted to screen angles by
@@ -76,11 +77,44 @@ class CompassRenderer(
     private val faceState = watchState
     private val styleRepository = currentUserStyleRepository
     private val scope = CoroutineScope(Dispatchers.Main.immediate)
-    private val heading = HeadingProvider(context)
-    private val heartRate = HeartRateProvider(context)
+    private val heading = HeadingProvider(context) { invalidate() }
+    private val heartRate = HeartRateProvider(context) { invalidate() }
 
     private var settings = DialSettings()
-    private var accentColor = ContextCompat.getColor(context, R.color.accent_amber)
+    private var accentColor = ContextCompat.getColor(context, R.color.accent_sand)
+
+    private val classic get() = settings.accent == Accent.SAND
+    private val steel = 0xffdedde1.toInt()
+    private var goldRing: Shader? = null
+    private var bezel: Shader? = null
+    private var finishRadius = 0f
+    private val waves = Path()
+
+    private fun prepareFinish(x: Float, y: Float, radius: Float) {
+        if (finishRadius == radius) return
+        finishRadius = radius
+        bezel = android.graphics.LinearGradient(
+            x-radius, y-radius, x+radius, y+radius,
+            intArrayOf(0xff101013.toInt(), 0xff48474a.toInt(), 0xff0d0c0e.toInt(),
+                0xff040406.toInt(), 0xff101013.toInt(), 0xff39383c.toInt(), 0xff040405.toInt()),
+            floatArrayOf(0f, .18f, .31f, .53f, .74f, .84f, 1f), Shader.TileMode.CLAMP)
+        goldRing = android.graphics.LinearGradient(
+            x + radius * .30f, y - radius * .2f, x + radius * .70f, y + radius * .2f,
+            intArrayOf(0xff9c725a.toInt(), 0xffedc5a9.toInt(), 0xffc69272.toInt(),
+                0xffecc3a7.toInt(), 0xffb08368.toInt()), null, Shader.TileMode.CLAMP)
+        waves.rewind()
+        val step = radius * .44f
+        for (row in -10..10) {
+            val baseline = y + row * radius * .084f
+            waves.moveTo(x - 2 * step, baseline)
+            for (i in -2..1) {
+                val start = x + i * step
+                val bend = if (i % 2 == 0) radius * .041f else -radius * .041f
+                waves.cubicTo(start + step*.33f, baseline - bend, start + step*.67f,
+                    baseline - bend, start + step, baseline)
+            }
+        }
+    }
 
     private val ringColor = ContextCompat.getColor(context, R.color.dial_ring)
     private val ringEdgeColor = ContextCompat.getColor(context, R.color.complication_border)
@@ -139,14 +173,25 @@ class CompassRenderer(
     private var scrimShader: Shader? = null
     private var scrimRadius = -1f
 
-    // Reused every frame - this renderer runs at 30 fps while the screen is on.
+    // Reused every frame - avoid frame-local paths.
     private val indexPath = Path()
     private val arcBounds = RectF()
 
     /** Last heading drawn; ambient keeps showing it rather than snapping north. */
     private var frozenHeading = 0f
 
+    private var moonBitmap: android.graphics.Bitmap? = null
+    private var moonHour = -1L
+    private val imagePaint = Paint(Paint.FILTER_BITMAP_FLAG)
+    private var lastTap = -1000L
+    private var cachedMinute = Long.MIN_VALUE
+    private var clockText = ""
+    private var dateText = ""
+
     init {
+        for (slot in complicationSlotsManager.complicationSlots.values) {
+            scope.launch { slot.complicationData.collect { updateSensorSubscription() } }
+        }
         scope.launch {
             styleRepository.userStyle.collect { userStyle ->
                 settings = DialStyle.read(userStyle)
@@ -174,6 +219,8 @@ class CompassRenderer(
      */
     fun onTap(x: Int, y: Int) {
         if (settings.rightDial != RightDial.CHRONOGRAPH) return
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (now - lastTap < 250L) return
 
         val bounds = screenBounds
         val radius = min(bounds.width(), bounds.height()) / 2f
@@ -183,11 +230,14 @@ class CompassRenderer(
 
         when {
             hypot(x - subDialX, y - subDialY) <= subDialRadius -> chronograph.startStop()
-            hypot(x - bounds.exactCenterX(), y - bounds.exactCenterY()) <= radius * CENTRE_TAP_RADIUS ->
+            chronograph.isActive && !chronograph.isRunning &&
+                kotlin.math.abs(x - bounds.exactCenterX()) < radius * 0.48f &&
+                y.toFloat() in (bounds.exactCenterY() - radius * 0.61f)..(bounds.exactCenterY() - radius * 0.17f) ->
                 chronograph.reset()
 
             else -> return
         }
+        lastTap = now
         updateSensorSubscription()
         invalidate()
     }
@@ -197,7 +247,7 @@ class CompassRenderer(
      * ambient, not while the tachymeter has taken the bezel over.
      */
     private fun updateSensorSubscription() {
-        val awake = faceState.isVisible.value == true && faceState.isAmbient.value != true
+        val awake = !faceState.isHeadless && faceState.isVisible.value == true && faceState.isAmbient.value != true
 
         if (awake && !showsTachymeter()) heading.start() else heading.stop()
         // Same deal for the heart rate sensor: only while a dial is actually showing it.
@@ -211,7 +261,7 @@ class CompassRenderer(
         }
 
     private fun showsTachymeter(): Boolean =
-        settings.rightDial == RightDial.CHRONOGRAPH && chronograph.isActive
+        settings.rightDial == RightDial.CHRONOGRAPH && chronograph.isRunning
 
     override fun render(
         canvas: Canvas,
@@ -220,6 +270,8 @@ class CompassRenderer(
         sharedAssets: CompassSharedAssets,
     ) {
         val ambient = renderParameters.drawMode == DrawMode.AMBIENT
+        val interval = if (showsTachymeter() && !ambient) 50L else 1000L
+        if (interactiveDrawModeUpdateDelayMillis != interval) interactiveDrawModeUpdateDelayMillis = interval
         canvas.drawColor(Color.BLACK)
 
         val size = min(bounds.width(), bounds.height()).toFloat()
@@ -251,7 +303,7 @@ class CompassRenderer(
                 drawSecondsArc(canvas, centreX, centreY, radius, zonedDateTime)
             }
             drawTime(canvas, centreX, centreY, radius, size, zonedDateTime, ambient)
-            if (!ambient && !showsTachymeter() && heading.needsCalibration) {
+            if (!ambient && !showsTachymeter() && heading.needsCalibration && !chronograph.isActive) {
                 drawCalibrationHint(canvas, centreX, centreY, radius, size)
             }
         }
@@ -262,7 +314,7 @@ class CompassRenderer(
                 if (!slot.enabled) continue
                 // Draw our own heart rate dial while awake: routing a once-a-second reading
                 // through the complication system would arrive throttled and seconds late.
-                if (!ambient && slot.complicationData.value.dataSource == heartRateDataSource) {
+                if (!ambient && slot.complicationData.value.dataSource == heartRateDataSource && HeartRateStore.allowed(context)) {
                     drawHeartRateDial(canvas, slot.computeBounds(bounds))
                     continue
                 }
@@ -273,7 +325,7 @@ class CompassRenderer(
         if (chronoMode && renderParameters.watchFaceLayers.contains(WatchFaceLayer.BASE)) {
             drawChronoSubDial(canvas, bounds, radius, chronoElapsed, ambient)
             // A sweeping hand is meaningless in ambient, where the face redraws once a minute.
-            if (!ambient && chronograph.isActive) {
+            if (!ambient && chronograph.isRunning) {
                 drawChronoSecondsHand(canvas, centreX, centreY, radius, chronoElapsed)
             }
         }
@@ -307,24 +359,24 @@ class CompassRenderer(
             val centreY = slotBounds.exactCenterY()
             val radius = min(slotBounds.width(), slotBounds.height()) / 2f
 
-            MoonPhase.drawDisc(
-                canvas,
-                centreX,
-                centreY,
-                radius,
-                MoonPhase.phaseFraction(System.currentTimeMillis()),
-                moonLitColor,
-                moonShadowColor,
-            )
-
-            // A full moon is nearly white, so darken the middle to keep the percentage readable.
+            val hour = System.currentTimeMillis() / 3_600_000L
+            val diameter = (radius * 2).toInt()
+            if (diameter <= 0) continue
+            if (moonBitmap?.width != diameter || moonHour != hour) {
+                moonHour = hour
+                val bitmap = android.graphics.Bitmap.createBitmap(diameter, diameter, android.graphics.Bitmap.Config.ARGB_8888)
+                MoonPhase.drawDisc(Canvas(bitmap), radius, radius, radius,
+                    MoonPhase.phaseFraction(System.currentTimeMillis()), moonLitColor, moonShadowColor)
+                moonBitmap = bitmap
+            }
+            canvas.drawBitmap(requireNotNull(moonBitmap), centreX - radius, centreY - radius, imagePaint)
             if (radius != scrimRadius) {
                 scrimShader = RadialGradient(
                     0f,
                     0f,
                     radius,
                     intArrayOf(SCRIM_CENTRE_COLOR, Color.TRANSPARENT),
-                    floatArrayOf(0.1f, 1f),
+                    floatArrayOf(0.32f, 1f),
                     Shader.TileMode.CLAMP,
                 )
                 scrimRadius = radius
@@ -347,7 +399,7 @@ class CompassRenderer(
         val centreY = slotBounds.exactCenterY()
         val dialRadius = min(slotBounds.width(), slotBounds.height()) / 2f
 
-        fillPaint.color = complicationBackground
+        fillPaint.color = if (classic) subDialFaceColor else complicationBackground
         canvas.drawCircle(centreX, centreY, dialRadius, fillPaint)
         strokePaint.color = ringEdgeColor
         strokePaint.strokeWidth = dialRadius * 0.020f
@@ -357,14 +409,21 @@ class CompassRenderer(
             val half = (dialRadius * HEART_ICON_SIZE / 2f).toInt()
             val iconY = (centreY - dialRadius * HEART_ICON_OFFSET).toInt()
             icon.setBounds(centreX.toInt() - half, iconY - half, centreX.toInt() + half, iconY + half)
-            icon.setTint(accentColor)
+            icon.setTint(if (classic) 0xffda263c.toInt() else accentColor)
             icon.draw(canvas)
         }
 
-        val reading = heartRate.bpm ?: HeartRateStore.latest(context)
+        val reading = HeartRateStore.latest(context)
+        val age = HeartRateStore.ageSeconds(context)
+        if (reading != null && age >= 30) {
+            labelPaint.color = textSecondary
+            labelPaint.textSize = dialRadius * 0.23f
+            val stamp = if (age < 60) "<1m ago" else (age / 60).toString() + "m ago"
+            canvas.drawText(stamp, centreX, centreY + dialRadius * 0.74f, labelPaint)
+        }
         timePaint.style = Paint.Style.FILL
         timePaint.textSize = dialRadius * HEART_TEXT
-        timePaint.color = if (reading == null) textSecondary else textPrimary
+        timePaint.color = if (reading == null || age >= 30) textSecondary else textPrimary
         canvas.drawText(
             reading?.toString() ?: NO_READING,
             centreX,
@@ -391,10 +450,10 @@ class CompassRenderer(
                 val screenAngle = degrees - bearing
                 tickPaint.strokeWidth = radius * if (major) 0.011f else 0.005f
                 tickPaint.color = when {
-                    degrees == 0 -> if (ambient) ambientTextColor else accentColor
+                    degrees == 0 -> if (ambient) ambientTextColor else if (classic) textPrimary else accentColor
                     ambient -> ambientDimColor
                     major -> textPrimary
-                    else -> tickColor
+                    else -> if (classic) textPrimary else tickColor
                 }
                 drawTick(
                     canvas,
@@ -420,10 +479,10 @@ class CompassRenderer(
             if (text != null && (!ambient || cardinal)) {
                 labelPaint.textSize = radius * if (cardinal) CARDINAL_TEXT else NUMERAL_TEXT
                 labelPaint.color = when {
-                    labelDegrees == 0 -> if (ambient) ambientTextColor else accentColor
+                    labelDegrees == 0 -> if (ambient) ambientTextColor else if (classic) textPrimary else accentColor
                     ambient -> ambientDimColor
                     cardinal -> textPrimary
-                    else -> textSecondary
+                    else -> if (classic) textPrimary else textSecondary
                 }
                 drawRotatedLabel(canvas, centreX, centreY, radius, labelDegrees - bearing, text)
             }
@@ -475,9 +534,28 @@ class CompassRenderer(
     ) {
         if (!ambient) {
             fillPaint.color = ringColor
+            if (classic) {
+                prepareFinish(centreX, centreY, radius)
+                fillPaint.shader = bezel
+            }
             canvas.drawCircle(centreX, centreY, radius * RING_OUTER, fillPaint)
+            fillPaint.shader = null
             fillPaint.color = Color.BLACK
             canvas.drawCircle(centreX, centreY, radius * RING_INNER, fillPaint)
+            if (classic) {
+                strokePaint.strokeWidth = radius * .008f
+                strokePaint.color = 0xffa5a2a5.toInt()
+                canvas.drawCircle(centreX, centreY, radius * .99f, strokePaint)
+                val checkpoint = canvas.save()
+                val clip = indexPath
+                clip.rewind()
+                clip.addCircle(centreX, centreY, radius * .758f, Path.Direction.CW)
+                canvas.clipPath(clip)
+                strokePaint.color = 0xff1b191d.toInt()
+                strokePaint.strokeWidth = radius * .012f
+                canvas.drawPath(waves, strokePaint)
+                canvas.restoreToCount(checkpoint)
+            }
         }
         strokePaint.color = if (ambient) ambientDimColor else ringEdgeColor
         strokePaint.strokeWidth = radius * 0.005f
@@ -538,7 +616,7 @@ class CompassRenderer(
             strokePaint.strokeWidth = radius * 0.008f
             canvas.drawPath(indexPath, strokePaint)
         } else {
-            fillPaint.color = accentColor
+            fillPaint.color = if (classic) textPrimary else accentColor
             canvas.drawPath(indexPath, fillPaint)
         }
     }
@@ -561,31 +639,30 @@ class CompassRenderer(
         } else {
             timePaint.style = Paint.Style.FILL
         }
-        canvas.drawText(
-            String.format(Locale.US, "%02d:%02d", zonedDateTime.hour, zonedDateTime.minute),
-            centreX,
-            centreY - radius * TIME_BASELINE,
-            timePaint,
-        )
-
-        val locale = Locale.getDefault()
-        val weekday = zonedDateTime.dayOfWeek
-            .getDisplayName(TextStyle.SHORT, locale)
-            .uppercase(locale)
-            .take(3)
-        val month = zonedDateTime.month
-            .getDisplayName(TextStyle.SHORT, locale)
-            .uppercase(locale)
-            .take(3)
-
+        val minuteKey = zonedDateTime.toLocalDate().toEpochDay() * 1440 +
+            zonedDateTime.hour * 60 + zonedDateTime.minute
+        if (cachedMinute != minuteKey) {
+            cachedMinute = minuteKey
+            val locale = Locale.getDefault()
+            clockText = String.format(Locale.US, "%02d:%02d", zonedDateTime.hour, zonedDateTime.minute)
+            val weekday = zonedDateTime.dayOfWeek.getDisplayName(TextStyle.SHORT, locale).uppercase(locale).take(3)
+            val month = zonedDateTime.month.getDisplayName(TextStyle.SHORT, locale).uppercase(locale).take(3)
+            dateText = weekday + "  " + zonedDateTime.dayOfMonth + " " + month
+        }
+        canvas.drawText(clockText, centreX, centreY - radius * TIME_BASELINE, timePaint)
         datePaint.textSize = size * DATE_TEXT
         datePaint.color = if (ambient) ambientDimColor else textSecondary
-        canvas.drawText(
-            "$weekday  ${zonedDateTime.dayOfMonth} $month",
-            centreX,
-            centreY - radius * DATE_BASELINE,
-            datePaint,
-        )
+        canvas.drawText(dateText, centreX, centreY - radius * DATE_BASELINE, datePaint)
+        if (!ambient && settings.rightDial == RightDial.CHRONOGRAPH && chronograph.isActive) {
+            val ms = chronograph.elapsedMillis()
+            val readout = StopwatchDisplay.format(ms, chronograph.isRunning)
+            labelPaint.color = accentColor
+            labelPaint.textSize = radius * 0.077f
+            val available = radius * 0.46f
+            val width = labelPaint.measureText(readout)
+            if (width > available) labelPaint.textSize *= available / width
+            canvas.drawText(readout, centreX, centreY - radius * 0.096f, labelPaint)
+        }
     }
 
     /** Shown when the magnetometer wants a figure-eight wave before it can be trusted. */
@@ -608,7 +685,7 @@ class CompassRenderer(
         radius: Float,
         zonedDateTime: ZonedDateTime,
     ) {
-        val seconds = zonedDateTime.second + zonedDateTime.nano / 1_000_000_000f
+        val seconds = zonedDateTime.second.toFloat()
         val ringRadius = radius * SECONDS_RADIUS
         arcBounds.set(
             centreX - ringRadius,
@@ -652,8 +729,10 @@ class CompassRenderer(
             }
 
             strokePaint.color = accentColor
-            strokePaint.strokeWidth = dialRadius * SUBDIAL_RING_WIDTH
-            canvas.drawCircle(centreX, centreY, dialRadius * SUBDIAL_RING_RADIUS, strokePaint)
+            strokePaint.strokeWidth = dialRadius * if (classic) .254f else SUBDIAL_RING_WIDTH
+            if (classic) strokePaint.shader = goldRing
+            canvas.drawCircle(centreX, centreY, dialRadius * (if (classic) .868f else SUBDIAL_RING_RADIUS), strokePaint)
+            strokePaint.shader = null
         } else {
             strokePaint.color = ambientDimColor
             strokePaint.strokeWidth = radius * 0.004f
@@ -664,7 +743,8 @@ class CompassRenderer(
         for (minute in 0 until 60) {
             val major = minute % 5 == 0
             if (ambient && !major) continue
-            tickPaint.strokeWidth = dialRadius * if (major) 0.075f else 0.040f
+            if (classic && !ambient && (minute % 15 !in 2..13)) continue
+            tickPaint.strokeWidth = dialRadius * if (classic) (if (major) .033f else .018f) else if (major) 0.075f else 0.040f
             tickPaint.color = when {
                 ambient -> ambientDimColor
                 // Dark marks on the accent ring, which is the light part of the register.
@@ -681,14 +761,15 @@ class CompassRenderer(
         }
 
         if (!ambient) {
-            labelPaint.textSize = dialRadius * SUBDIAL_NUMERAL_TEXT
-            labelPaint.color = textPrimary
+            labelPaint.textSize = dialRadius * if (classic) .215f else SUBDIAL_NUMERAL_TEXT
+            labelPaint.color = if (classic) subDialMarkColor else textPrimary
+            val labelRadius = dialRadius * if (classic) .867f else SUBDIAL_NUMERAL_RADIUS
             for (quarter in SUBDIAL_NUMERALS.indices) {
                 val angle = quarter * 90f
                 canvas.drawText(
                     SUBDIAL_NUMERALS[quarter],
-                    pointX(centreX, angle, dialRadius * SUBDIAL_NUMERAL_RADIUS),
-                    pointY(centreY, angle, dialRadius * SUBDIAL_NUMERAL_RADIUS) +
+                    pointX(centreX, angle, labelRadius),
+                    pointY(centreY, angle, labelRadius) +
                         labelPaint.textSize * 0.35f,
                     labelPaint,
                 )
@@ -699,14 +780,14 @@ class CompassRenderer(
         val minuteAngle = (totalMinutes % 60.0).toFloat() * 6f
         val hourAngle = ((totalMinutes / 60.0) % 12.0).toFloat() * 30f
 
-        handPaint.color = if (ambient) ambientTextColor else textPrimary
+        handPaint.color = if (ambient) ambientTextColor else if (classic) steel else textPrimary
         handPaint.strokeWidth = dialRadius * 0.085f
         drawHand(canvas, centreX, centreY, hourAngle, dialRadius * 0.42f)
 
         handPaint.strokeWidth = dialRadius * 0.055f
         drawHand(canvas, centreX, centreY, minuteAngle, dialRadius * 0.70f)
 
-        fillPaint.color = if (ambient) ambientTextColor else accentColor
+        fillPaint.color = if (ambient) ambientTextColor else if (classic) textPrimary else accentColor
         canvas.drawCircle(centreX, centreY, dialRadius * 0.075f, fillPaint)
     }
 
@@ -723,18 +804,15 @@ class CompassRenderer(
         val angle = seconds * 6f
 
         handPaint.color = accentColor
-        handPaint.strokeWidth = radius * 0.012f
+        handPaint.strokeWidth = radius * 0.023f
         canvas.drawLine(
-            pointX(centreX, angle + 180f, radius * 0.10f),
-            pointY(centreY, angle + 180f, radius * 0.10f),
+            pointX(centreX, angle, radius * 0.887f),
+            pointY(centreY, angle, radius * 0.887f),
             pointX(centreX, angle, radius * CHRONO_HAND_LENGTH),
             pointY(centreY, angle, radius * CHRONO_HAND_LENGTH),
             handPaint,
         )
-        fillPaint.color = accentColor
-        canvas.drawCircle(centreX, centreY, radius * 0.020f, fillPaint)
-        fillPaint.color = Color.BLACK
-        canvas.drawCircle(centreX, centreY, radius * 0.010f, fillPaint)
+
     }
 
     private fun drawHand(
@@ -760,8 +838,8 @@ class CompassRenderer(
         centreY - radius * cos(Math.toRadians(angleDegrees.toDouble())).toFloat()
 
     private companion object {
-        /** 30 fps: smooth enough for the rose and the chronograph hand. */
-        const val INTERACTIVE_FRAME_DELAY_MS = 33L
+        // Compass motion triggers additional frames.
+        const val INTERACTIVE_FRAME_DELAY_MS = 1000L
 
         // Dial geometry, as fractions of the face radius.
         const val RING_OUTER = 0.995f
@@ -778,10 +856,8 @@ class CompassRenderer(
          * bezel's inner edge (0.769). Any further out and it runs through the cardinal letters.
          */
         const val SECONDS_RADIUS = 0.7655f
-        const val CHRONO_HAND_LENGTH = 0.700f
+        const val CHRONO_HAND_LENGTH = 0.966f
 
-        /** Reset target: the middle of the dial, minus whatever the centre slots consume. */
-        const val CENTRE_TAP_RADIUS = 0.320f
 
         const val CARDINAL_TEXT = 0.124f
         const val NUMERAL_TEXT = 0.084f
@@ -811,13 +887,13 @@ class CompassRenderer(
         const val HEART_ICON_SIZE = 0.34f
         const val HEART_ICON_OFFSET = 0.36f
         const val HEART_TEXT = 0.58f
-        const val HEART_TEXT_BASELINE = 0.46f
+        const val HEART_TEXT_BASELINE = 0.36f
         const val NO_READING = "--"
 
         const val TACHYMETER_MIN_SECONDS = 7
 
         /** Darkening at the centre of a moon dial, fading to nothing at its rim. */
-        const val SCRIM_CENTRE_COLOR = 0x99000000.toInt()
+        const val SCRIM_CENTRE_COLOR = 0xdc000000.toInt()
 
         val CARDINAL_LETTERS = arrayOf("N", "E", "S", "W")
 

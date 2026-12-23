@@ -123,8 +123,8 @@ class WatchFaceConfigActivity : ComponentActivity() {
         // READ_HEART_RATE even when the package manager reports it granted, so ask for the classic
         // sensor permission alongside it and let the platform ignore whichever does not apply.
         val permissions = buildList {
-            add(android.Manifest.permission.BODY_SENSORS)
-            if (Build.VERSION.SDK_INT >= 35) add("android.permission.health.READ_HEART_RATE")
+            if (Build.VERSION.SDK_INT >= 36) add("android.permission.health.READ_HEART_RATE")
+            else add(android.Manifest.permission.BODY_SENSORS)
         }
         val missing = permissions.filter {
             ContextCompat.checkSelfPermission(this, it) != PackageManager.PERMISSION_GRANTED
@@ -171,13 +171,19 @@ class WatchFaceConfigActivity : ComponentActivity() {
     }
 
     /** Maps a tap on the preview back to the dial underneath it and opens the chooser. */
+    private var choosing = false
     private fun editComplicationAt(x: Int, y: Int) {
+        if (!::session.isInitialized || choosing) return
         val size = min(editorView.width, editorView.height)
         val faceX = x - (editorView.width - size) / 2
         val faceY = y - (editorView.height - size) / 2
 
         val slotId = session.getComplicationSlotIdAt(faceX, faceY) ?: return
-        lifecycleScope.launch { session.openComplicationDataSourceChooser(slotId) }
+        choosing = true
+        lifecycleScope.launch {
+            try { session.openComplicationDataSourceChooser(slotId) }
+            finally { choosing = false }
+        }
     }
 
     private fun updateSelections() {
@@ -227,7 +233,7 @@ class WatchFaceConfigActivity : ComponentActivity() {
 
     private fun colourOf(option: UserStyleSetting.Option): Int {
         val accent = Accent.entries.firstOrNull {
-            it.optionId == option.id.toString()
+            UserStyleSetting.Option.Id(it.optionId) == option.id
         } ?: Accent.AMBER
         return ContextCompat.getColor(this, accent.colorRes)
     }

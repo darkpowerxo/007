@@ -18,12 +18,11 @@ class HeartRatePassiveService : PassiveListenerService() {
 
     override fun onNewDataPointsReceived(dataPoints: DataPointContainer) {
         // Health Services reports zero when the sensor has lost skin contact.
-        val bpm = dataPoints.getData(DataType.HEART_RATE_BPM)
-            .lastOrNull { it.value > 0.0 }
-            ?.value
-            ?: return
-
-        HeartRateStore.save(applicationContext, bpm.roundToInt())
+        val sample = dataPoints.getData(DataType.HEART_RATE_BPM)
+            .filter { it.value.isFinite() && it.value > 0 }.maxByOrNull { it.timeDurationFromBoot } ?: return
+        val age = android.os.SystemClock.elapsedRealtime() - sample.timeDurationFromBoot.toMillis()
+        if (age !in 0L..300_000L) return
+        HeartRateStore.save(applicationContext, sample.value.roundToInt(), System.currentTimeMillis() - age)
 
         ComplicationDataSourceUpdateRequester.create(
             applicationContext,

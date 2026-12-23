@@ -1,101 +1,63 @@
 package com.tacticalcompass.watchface.sensor
 
 import android.content.Context
-import android.hardware.Sensor
-import android.hardware.SensorEvent
-import android.hardware.SensorEventListener
-import android.hardware.SensorManager
+import android.hardware.*
+import android.os.Handler
+import android.os.Looper
+import android.view.Surface
+import android.view.WindowManager
+import kotlin.math.abs
 import kotlin.math.atan2
-import kotlin.math.cos
-import kotlin.math.sin
 
-/**
- * Magnetic heading for the rotating bezel.
- *
- * Prefers [Sensor.TYPE_GEOMAGNETIC_ROTATION_VECTOR]: it fuses the accelerometer and magnetometer
- * without the gyroscope, which is what Wear OS recommends for anything that stays on screen, and
- * it does not drift the way the gyro-backed rotation vector does when the wrist is still.
- *
- * Registration is driven entirely by the renderer - the sensor is only live while the watch face
- * is visible and out of ambient, because a watch face does not draw with the screen off anyway.
- */
-class HeadingProvider(context: Context) : SensorEventListener {
-
-    private val sensorManager = context.getSystemService(Context.SENSOR_SERVICE) as SensorManager
-
-    private val sensor: Sensor? =
-        sensorManager.getDefaultSensor(Sensor.TYPE_GEOMAGNETIC_ROTATION_VECTOR)
-            ?: sensorManager.getDefaultSensor(Sensor.TYPE_ROTATION_VECTOR)
-
-    val isAvailable: Boolean = sensor != null
-
-    /** Smoothed magnetic heading in degrees; 0 is north, increasing clockwise. */
-    @Volatile
-    var headingDegrees: Float = 0f
+class HeadingProvider(context: Context, private val redraw: () -> Unit) : SensorEventListener {
+    private val sensors = context.getSystemService(SensorManager::class.java)
+    @Suppress("DEPRECATION")
+    private val display = context.getSystemService(WindowManager::class.java).defaultDisplay
+    private val main = Handler(Looper.getMainLooper())
+    private val filter = BearingFilter()
+    private val matrix = FloatArray(9)
+    private var active: Sensor? = null
+    var headingDegrees = 0f
         private set
-
-    /** Latest [SensorManager] accuracy bucket, used to prompt for a figure-eight calibration. */
-    @Volatile
-    var accuracy: Int = SensorManager.SENSOR_STATUS_UNRELIABLE
+    var needsCalibration = false
         private set
-
-    val needsCalibration: Boolean
-        get() = isAvailable && accuracy <= SensorManager.SENSOR_STATUS_ACCURACY_LOW
-
-    private var registered = false
-    private val rotationMatrix = FloatArray(9)
-    private val orientation = FloatArray(3)
-
-    // Smooth the heading as a unit vector so the 359 -> 0 wrap does not spin the bezel.
-    private var smoothedSin = 0f
-    private var smoothedCos = 1f
-    private var hasReading = false
 
     fun start() {
-        if (registered || sensor == null) return
-        registered = sensorManager.registerListener(this, sensor, SAMPLING_PERIOD_US)
+        if (active != null) return
+        filter.reset()
+        for (type in intArrayOf(Sensor.TYPE_ROTATION_VECTOR, Sensor.TYPE_GEOMAGNETIC_ROTATION_VECTOR)) {
+            val sensor = sensors.getDefaultSensor(type) ?: continue
+            if (sensors.registerListener(this, sensor, 50_000, main)) {
+                active = sensor
+                return
+            }
+        }
+        needsCalibration = true
     }
 
     fun stop() {
-        if (!registered) return
-        sensorManager.unregisterListener(this)
-        registered = false
+        if (active != null) sensors.unregisterListener(this)
+        active = null
     }
 
     override fun onSensorChanged(event: SensorEvent) {
-        // Some OEM sensors report 5 values; getRotationMatrixFromVector only accepts 4 on older
-        // platform builds, so trim before handing it over.
-        val vector = if (event.values.size > 4) event.values.copyOf(4) else event.values
-        SensorManager.getRotationMatrixFromVector(rotationMatrix, vector)
-        SensorManager.getOrientation(rotationMatrix, orientation)
-
-        val azimuth = orientation[0] // radians, 0 = magnetic north
-        val currentSin = sin(azimuth)
-        val currentCos = cos(azimuth)
-
-        if (hasReading) {
-            smoothedSin += SMOOTHING * (currentSin - smoothedSin)
-            smoothedCos += SMOOTHING * (currentCos - smoothedCos)
-        } else {
-            smoothedSin = currentSin
-            smoothedCos = currentCos
-            hasReading = true
+        if (event.sensor != active) return
+        SensorManager.getRotationMatrixFromVector(matrix, event.values)
+        val rotation = display.rotation
+        val column = if (rotation == Surface.ROTATION_90 || rotation == Surface.ROTATION_270) 0 else 1
+        val sign = if (rotation == Surface.ROTATION_90 || rotation == Surface.ROTATION_180) -1 else 1
+        val east = matrix[column] * sign
+        val north = matrix[column + 3] * sign
+        // A vertical top edge has no useful horizontal projection.
+        if (east * east + north * north < 0.04f) return
+        val bearing = Math.toDegrees(atan2(east, north).toDouble()).toFloat()
+        val value = filter.add(bearing, event.timestamp)
+        val low = event.accuracy <= SensorManager.SENSOR_STATUS_ACCURACY_LOW
+        if (abs(value - headingDegrees) >= 0.65f || needsCalibration != low) {
+            headingDegrees = value
+            needsCalibration = low
+            redraw()
         }
-
-        val degrees = Math.toDegrees(atan2(smoothedSin, smoothedCos).toDouble()).toFloat()
-        headingDegrees = (degrees + 360f) % 360f
-        accuracy = event.accuracy
     }
-
-    override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) {
-        this.accuracy = accuracy
-    }
-
-    private companion object {
-        /** ~60 Hz would be wasted on a 30 fps dial; 20 ms keeps the bezel fluid but cheap. */
-        const val SAMPLING_PERIOD_US = 20_000
-
-        /** Exponential smoothing factor - low enough to kill jitter, high enough to feel live. */
-        const val SMOOTHING = 0.18f
-    }
+    override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) = Unit
 }

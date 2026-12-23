@@ -22,9 +22,9 @@
     <!--
       A heart rate complication only delivers readings to a watch face that itself holds a heart
       rate permission; without one the slot renders the provider's "tap to grant" placeholder.
-      BODY_SENSORS was replaced by the granular health permission in API 35.
+      BODY_SENSORS was replaced by the granular health permission in API 36.
     -->
-    <uses-permission android:name="android.permission.BODY_SENSORS" />
+    <uses-permission android:name="android.permission.BODY_SENSORS" android:maxSdkVersion="35" />
     <uses-permission android:name="android.permission.health.READ_HEART_RATE" />
 
     <!-- Needed to discover which health app provides the heart rate complication on this watch. -->
@@ -54,7 +54,7 @@
 
         <service
             android:name=".CompassWatchFaceService"
-            android:directBootAware="true"
+            android:directBootAware="false"
             android:exported="true"
             android:label="@string/watch_face_name"
             android:permission="android.permission.BIND_WALLPAPER">
@@ -118,6 +118,7 @@
         <!-- Health Services binds this to deliver passive heart rate samples. -->
         <service
             android:name=".complication.HeartRatePassiveService"
+            android:permission="com.google.android.wearable.healthservices.permission.PASSIVE_DATA_BINDING"
             android:exported="true">
             <intent-filter>
                 <action android:name="androidx.health.services.client.PassiveListenerService" />

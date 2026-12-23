@@ -13,8 +13,8 @@ android {
         // everything up to Watch Ultra / One UI 8 Watch is forward compatible.
         minSdk = 30
         targetSdk = 36
-        versionCode = 1
-        versionName = "1.0.0"
+        versionCode = 3
+        versionName = "2.1.0"
     }
 
     buildTypes {

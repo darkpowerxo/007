@@ -39,6 +39,7 @@ class HeartRateDataSourceService : SuspendingComplicationDataSourceService() {
     }
 
     override fun onComplicationDeactivated(complicationInstanceId: Int) {
+        subscribed = false
         runCatching {
             HealthServices.getClient(this).passiveMonitoringClient.clearPassiveListenerServiceAsync()
         }
@@ -47,7 +48,7 @@ class HeartRateDataSourceService : SuspendingComplicationDataSourceService() {
     override fun getPreviewData(type: ComplicationType): ComplicationData? = build(type, 72)
 
     override suspend fun onComplicationRequest(request: ComplicationRequest): ComplicationData? {
-        if (!hasHeartRatePermission() || subscriptionRefused) {
+        if (!hasHeartRatePermission()) {
             return NoPermissionComplicationData.Builder()
                 .setText(PlainComplicationText.Builder(NO_READING).build())
                 .setMonochromaticImage(heartIcon())
@@ -89,11 +90,19 @@ class HeartRateDataSourceService : SuspendingComplicationDataSourceService() {
     }
 
     private fun subscribe() {
-        if (!hasHeartRatePermission()) return
+        if (!hasHeartRatePermission() || subscribed) return
+        // Never request extra background access for the face.
+        val background = when {
+            Build.VERSION.SDK_INT >= 36 -> "android.permission.health.READ_HEALTH_DATA_IN_BACKGROUND"
+            Build.VERSION.SDK_INT >= 33 -> "android.permission.BODY_SENSORS_BACKGROUND"
+            else -> null
+        }
+        if (background != null && checkSelfPermission(background) != PackageManager.PERMISSION_GRANTED) return
         val config = PassiveListenerConfig.Builder()
             .setDataTypes(setOf(DataType.HEART_RATE_BPM))
             .build()
         runCatching {
+            subscribed = true
             val subscription = HealthServices.getClient(this).passiveMonitoringClient
                 .setPassiveListenerServiceAsync(HeartRatePassiveService::class.java, config)
 
@@ -102,14 +111,14 @@ class HeartRateDataSourceService : SuspendingComplicationDataSourceService() {
             // on-watch prompt is reported as granted here and rejected there. Watch the result so
             // a refusal surfaces as a tap-to-grant dial instead of "--" forever.
             subscription.addListener(
-                { subscriptionRefused = runCatching { subscription.get() }.isFailure },
+                { subscribed = runCatching { subscription.get() }.isSuccess },
                 { command -> command.run() },
             )
-        }
+        }.onFailure { subscribed = false }
     }
 
     private fun hasHeartRatePermission(): Boolean {
-        val permission = if (Build.VERSION.SDK_INT >= 35) {
+        val permission = if (Build.VERSION.SDK_INT >= 36) {
             "android.permission.health.READ_HEART_RATE"
         } else {
             Manifest.permission.BODY_SENSORS
@@ -129,7 +138,6 @@ class HeartRateDataSourceService : SuspendingComplicationDataSourceService() {
             else -> packageManager.getLaunchIntentForPackage(HEALTH_PACKAGE)
         } ?: return@runCatching null
 
-        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         PendingIntent.getActivity(
             this,
             0,
@@ -141,9 +149,9 @@ class HeartRateDataSourceService : SuspendingComplicationDataSourceService() {
     private fun heartIcon() =
         MonochromaticImage.Builder(Icon.createWithResource(this, R.drawable.ic_heart)).build()
 
-    /** Set when Health Services refuses the subscription despite the permission looking granted. */
+    /** True while a passive subscription is pending or active. */
     @Volatile
-    private var subscriptionRefused = false
+    private var subscribed = false
 
     private companion object {
         const val NO_READING = "--"

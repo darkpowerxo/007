@@ -97,7 +97,7 @@ class CompassWatchFaceService : WatchFaceService() {
             // general weather one so the slot is never blank on a watch that lacks it.
             discoveredPolicy(
                 ComplicationDiscovery.find(applicationContext, "precipitation", "rain")
-                    ?: ComplicationDiscovery.find(applicationContext, "weather"),
+                    ?: ComplicationDiscovery.find(applicationContext, "barometer", "pressure"),
             ),
             ComplicationSlotBounds(Slots.RAIN_BOUNDS),
         )

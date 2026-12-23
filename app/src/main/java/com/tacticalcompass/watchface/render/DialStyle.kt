@@ -57,7 +57,7 @@ enum class RightDial(
 
 /** The resolved user style, re-read whenever the style repository emits. */
 data class DialSettings(
-    val accent: Accent = Accent.AMBER,
+    val accent: Accent = Accent.SAND,
     val bezel: BezelDetail = BezelDetail.FULL,
     val rightDial: RightDial = RightDial.CHRONOGRAPH,
     val showSecondsArc: Boolean = true,
@@ -109,7 +109,7 @@ object DialStyle {
                 accentOptions,
                 // The accent also tints complication icons and ranged-value rings.
                 listOf(WatchFaceLayer.BASE, WatchFaceLayer.COMPLICATIONS_OVERLAY),
-                accentOptions.first(),
+                accentOptions.first { it.id == Option.Id(Accent.SAND.optionId) },
             ),
             ListUserStyleSetting(
                 BEZEL_SETTING,
@@ -148,7 +148,7 @@ object DialStyle {
         val bezelId = userStyle[BEZEL_SETTING]?.id
         val rightDialId = userStyle[RIGHT_DIAL_SETTING]?.id
         return DialSettings(
-            accent = Accent.entries.firstOrNull { it.optionId.matches(accentId) } ?: Accent.AMBER,
+            accent = Accent.entries.firstOrNull { it.optionId.matches(accentId) } ?: Accent.SAND,
             bezel = BezelDetail.entries.firstOrNull { it.optionId.matches(bezelId) } ?: BezelDetail.FULL,
             rightDial = RightDial.entries.firstOrNull { it.optionId.matches(rightDialId) }
                 ?: RightDial.CHRONOGRAPH,
