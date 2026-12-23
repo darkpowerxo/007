@@ -1,0 +1,56 @@
+<WatchFace width="480" height="480" clipShape="CIRCLE">
+  <Scene backgroundColor="#ff000000">
+    <Group name="Day dial" x="0" y="0" width="480" height="480">
+      <Variant mode="AMBIENT" target="alpha" value="0"/>
+      <PartImage x="0" y="0" width="480" height="480"><Image resource="face"/></PartImage>
+      <PartImage x="0" y="0" width="480" height="480">
+        <Transform target="angle" value="[SECOND] * 6"/>
+        <Image resource="seconds"/>
+      </PartImage>
+      <Group name="Open 007 Tools" x="295" y="176" width="128" height="128">
+        <Launch target="com.tacticalcompass.tools"/>
+        <PartImage x="0" y="0" width="128" height="128">
+          <Transform target="angle" value="[HOUR_0_11_MINUTE] * 30"/>
+          <Image resource="hour"/>
+        </PartImage>
+        <PartImage x="0" y="0" width="128" height="128">
+          <Transform target="angle" value="[MINUTE] * 6"/>
+          <Image resource="minute"/>
+        </PartImage>
+      </Group>
+      <PartText x="185" y="224" width="110" height="32"><Launch target="BATTERY_STATUS"/><Text align="CENTER"><Font family="SYNC_TO_DEVICE" weight="BOLD" size="21" color="#EDC6AC"><Template>%s%%<Parameter expression="[BATTERY_PERCENT]"/></Template></Font></Text></PartText>
+      <Condition>
+        <Expressions><Expression name="weather">[WEATHER.IS_AVAILABLE]</Expression></Expressions>
+        <Compare expression="weather">
+          <PartText x="183" y="254" width="114" height="32"><Text align="CENTER"><Font family="SYNC_TO_DEVICE" weight="BOLD" size="20" color="#FFFFFF"><Template>%s°<Parameter expression="[WEATHER.TEMPERATURE]"/></Template></Font></Text></PartText>
+        </Compare>
+        <Default>
+          <PartText x="183" y="254" width="114" height="32"><Text align="CENTER"><Font family="SYNC_TO_DEVICE" weight="BOLD" size="17" color="#FFFFFF"><Template>%s steps<Parameter expression="[STEP_COUNT]"/></Template></Font></Text></PartText>
+        </Default>
+      </Condition>
+      <PartImage x="177" y="296" width="126" height="126"><Transform target="alpha" value="[MOON_PHASE_TYPE] == 0 ? 255 : 0"/><Image resource="moon0"/></PartImage>
+      <PartImage x="177" y="296" width="126" height="126"><Transform target="alpha" value="[MOON_PHASE_TYPE] == 1 ? 255 : 0"/><Image resource="moon1"/></PartImage>
+      <PartImage x="177" y="296" width="126" height="126"><Transform target="alpha" value="[MOON_PHASE_TYPE] == 2 ? 255 : 0"/><Image resource="moon2"/></PartImage>
+      <PartImage x="177" y="296" width="126" height="126"><Transform target="alpha" value="[MOON_PHASE_TYPE] == 3 ? 255 : 0"/><Image resource="moon3"/></PartImage>
+      <PartImage x="177" y="296" width="126" height="126"><Transform target="alpha" value="[MOON_PHASE_TYPE] == 4 ? 255 : 0"/><Image resource="moon4"/></PartImage>
+      <PartImage x="177" y="296" width="126" height="126"><Transform target="alpha" value="[MOON_PHASE_TYPE] == 5 ? 255 : 0"/><Image resource="moon5"/></PartImage>
+      <PartImage x="177" y="296" width="126" height="126"><Transform target="alpha" value="[MOON_PHASE_TYPE] == 6 ? 255 : 0"/><Image resource="moon6"/></PartImage>
+      <PartImage x="177" y="296" width="126" height="126"><Transform target="alpha" value="[MOON_PHASE_TYPE] == 7 ? 255 : 0"/><Image resource="moon7"/></PartImage>
+      <PartText x="180" y="332" width="120" height="54"><Text align="CENTER"><Font family="SYNC_TO_DEVICE" weight="BOLD" size="28" color="#ffffff"><Template>%d%%<Parameter expression="round(50 - 50 * cos([MOON_PHASE_POSITION] * 6.2831853 / 29.53))"/></Template></Font></Text></PartText>
+    </Group>
+    <PartText x="100" y="70" width="280" height="113"><Variant mode="AMBIENT" target="alpha" value="155"/><Text align="CENTER"><Font family="SYNC_TO_DEVICE" weight="BOLD" size="85" color="#FFFFFF"><Template>%s:%s<Parameter expression="[HOUR_0_23_Z]"/><Parameter expression="[MINUTE_Z]"/></Template></Font></Text></PartText>
+    <PartText x="135" y="166" width="210" height="40"><Launch target="CALENDAR"/><Text align="CENTER"><Font family="SYNC_TO_DEVICE" weight="BOLD" size="22" color="#C4C3C7"><Template>%s  %s %s<Parameter expression="[DAY_OF_WEEK_S]"/><Parameter expression="[DAY]"/><Parameter expression="[MONTH_S]"/></Template></Font></Text></PartText>
+    <ComplicationSlot slotId="1" x="58" y="177" width="126" height="126" supportedTypes="SHORT_TEXT EMPTY" isCustomizable="TRUE">
+      <DefaultProviderPolicy defaultSystemProvider="HEART_RATE" defaultSystemProviderType="SHORT_TEXT"/>
+      <BoundingOval x="0" y="0" width="126" height="126"/>
+      <Complication type="SHORT_TEXT">
+        <PartImage x="48" y="24" width="30" height="30" tintColor="#E62D42">
+          <Image resource="[COMPLICATION.MONOCHROMATIC_IMAGE]"/>
+        </PartImage>
+        <PartText x="2" y="43" width="122" height="70"><Text align="CENTER"><Font family="SYNC_TO_DEVICE" weight="BOLD" size="33" color="#ffffff"><Template>%s<Parameter expression="[COMPLICATION.TEXT]"/></Template></Font></Text></PartText>
+      </Complication>
+      <Complication type="EMPTY"><PartText x="0" y="28" width="126" height="70"><Text align="CENTER"><Font family="SYNC_TO_DEVICE" weight="BOLD" size="32" color="#ffffff">+</Font></Text></PartText></Complication>
+      <Variant mode="AMBIENT" target="alpha" value="0"/>
+    </ComplicationSlot>
+  </Scene>
+</WatchFace>

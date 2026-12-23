@@ -22,3 +22,4 @@ dependencyResolutionManagement {
 
 rootProject.name = "TacticalCompass"
 include(":app")
+include(":modern", ":tools")

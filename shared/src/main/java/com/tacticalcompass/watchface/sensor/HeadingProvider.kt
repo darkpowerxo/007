@@ -16,6 +16,8 @@ class HeadingProvider(context: Context, private val redraw: () -> Unit) : Sensor
     private val main = Handler(Looper.getMainLooper())
     private val filter = BearingFilter()
     private val matrix = FloatArray(9)
+    var ready = false
+        private set
     private var active: Sensor? = null
     var headingDegrees = 0f
         private set
@@ -24,6 +26,7 @@ class HeadingProvider(context: Context, private val redraw: () -> Unit) : Sensor
 
     fun start() {
         if (active != null) return
+        ready = false
         filter.reset()
         for (type in intArrayOf(Sensor.TYPE_ROTATION_VECTOR, Sensor.TYPE_GEOMAGNETIC_ROTATION_VECTOR)) {
             val sensor = sensors.getDefaultSensor(type) ?: continue
@@ -53,7 +56,8 @@ class HeadingProvider(context: Context, private val redraw: () -> Unit) : Sensor
         val bearing = Math.toDegrees(atan2(east, north).toDouble()).toFloat()
         val value = filter.add(bearing, event.timestamp)
         val low = event.accuracy <= SensorManager.SENSOR_STATUS_ACCURACY_LOW
-        if (abs(value - headingDegrees) >= 0.65f || needsCalibration != low) {
+        if (!ready || abs(value - headingDegrees) >= 0.65f || needsCalibration != low) {
+            ready = true
             headingDegrees = value
             needsCalibration = low
             redraw()
